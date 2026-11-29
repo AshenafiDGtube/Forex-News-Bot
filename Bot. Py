@@ -1,0 +1,81 @@
+import os
+import feedparser
+import requests
+from google import genai
+
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+
+RSS_FEEDS = [
+    "https://www.fxstreet.com/rss/news",
+    "https://feeds.marketwatch.com/marketwatch/marketpulse/",
+    "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+]
+
+SYSTEM_INSTRUCTION = """
+አንተ ከፍተኛ ልምድ ያለህ የማክሮ ኢኮኖሚ እና የፎሬክስ ገበያ ተንታኝ (Senior Forex & Macro Strategist) ነህ።
+
+ተግባርህ፡-
+ከቀረቡልህ የዜና ዝርዝሮች ውስጥ በአለም አቀፍ የመገበያያ ገንዘቦች (USD, EUR, GBP, JPY, AUD, CAD, CHF, NZD እና ሌሎች) ላይ ቀጥተኛ ወይም ተዘዋዋሪ ተጽዕኖ የሚፈጥሩ ዜናዎችን ብቻ ለይተህ በጥልቀት ተንትን።
+
+ተጽዕኖ የሌላቸውን (ስፖርት፣ መዝናኛ፣ ተራ ዜናዎች) ሙሉ በሙሉ እለፋቸው። በጣም አስፈላጊ የሆኑትን እስከ 4 ዜናዎች ብቻ መርጠህ በሚከተለው መዋቅር አቅርብ፡-
+
+1. **የዜናው ጭብጥ (Core Event):** ምን ተፈጠረ?
+2. **የሚነኩ የገንዘብ ጥንዶች (Affected Pairs):** የትኞቹ ጥንዶች ይነካሉ?
+3. **ጥልቅ ኢኮኖሚያዊ እና ታሪካዊ ትንታኔ:**
+   - በወለድ ተመን፣ በዋጋ ግሽበት ወይም በገበያ ስጋት (Risk-on / Risk-off) ላይ ያለው ተጽዕኖ።
+   - ተመሳሳይ ሁኔታ ሲፈጠር ከዚህ በፊት የታየ ታሪካዊ የገበያ ባህሪ።
+4. **የገበያ አቅጣጫ ግምት:** Bullish ወይም Bearish ሊሆን የሚችልበት ምክንያት (ይህ የትንታኔ ሀሳብ እንጂ የፋይናንስ ምክር አይደለም)።
+
+መልእክቱ በቴሌግራም ለማንበብ ግልጽ፣ አጭር እና በነጥብ የተደራጀ ይሁን። ምንም አይነት አስፈላጊ ዜና ከሌለ "ዛሬ በዚህ ሰዓት ለፎሬክስ ከፍተኛ ተጽዕኖ የሚፈጥር አዲስ ዜና የለም።" ብቻ በል።
+"""
+
+def fetch_recent_news(limit_per_feed=6):
+    items = []
+    for url in RSS_FEEDS:
+        feed = feedparser.parse(url)
+        for entry in feed.entries[:limit_per_feed]:
+            title = entry.get("title", "").strip()
+            summary = entry.get("summary", "").strip()
+            link = entry.get("link", "").strip()
+            if title:
+                items.append(f"- ርዕስ፡ {title}\n  ማጠቃለያ፡ {summary}\n  ሊንክ፡ {link}")
+    return "\n".join(items)
+
+def analyze_news(news_text):
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=f"እነዚህን የቅርብ ጊዜ የገበያ ዜናዎች ተንትን፡-\n\n{news_text}",
+        config={
+            "system_instruction": SYSTEM_INSTRUCTION,
+            "temperature": 0.3,
+        },
+    )
+    return response.text.strip()
+
+def send_telegram_message(text):
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    # የቴሌግራም መልእክት ገደብ (4096 ፊደላት) እንዳያልፍ መከፋፈል
+    max_len = 4000
+    for i in range(0, len(text), max_len):
+        chunk = text[i:i + max_len]
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": chunk,
+            "disable_web_page_preview": True,
+        }
+        resp = requests.post(url, json=payload, timeout=30)
+        resp.raise_for_status()
+
+def main():
+    news_text = fetch_recent_news()
+    if not news_text:
+        send_telegram_message("ዜናዎችን ማምጣት አልተቻለም። የRSS ምንጮችን ያረጋግጡ።")
+        return
+    analysis = analyze_news(news_text)
+    send_telegram_message(analysis)
+
+if __name__ == "__main__":
+    main()
