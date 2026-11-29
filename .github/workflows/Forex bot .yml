@@ -2,8 +2,8 @@ name: Forex News & Macro Analyzer
 
 on:
   schedule:
-    - cron: "0 */3 * * *"   # በየ 3 ሰዓቱ (00:00, 03:00, 06:00, ... UTC) ይሰራል
-  workflow_dispatch:          # በእጅ በፈለግህ ጊዜ ለመሞከር ይረዳል
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
 
 jobs:
   run-bot:
@@ -16,6 +16,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Restore seen items cache
+        uses: actions/cache@v4
+        with:
+          path: seen_items.json
+          key: forex-seen-items-${{ github.run_id }}
+          restore-keys: |
+            forex-seen-items-
 
       - name: Install dependencies
         run: pip install -r requirements.txt
